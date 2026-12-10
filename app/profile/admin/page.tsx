@@ -9,7 +9,7 @@ import {
 } from '@/app/action/user';
 import { useRouter } from 'next/navigation';
 import {
-    User, Mail, Power, Search, Loader2,
+    User, Mail, Power, Search, Loader2, Database,
     ShieldCheck, ArrowLeft, ChevronRight,
     LayoutDashboard, Users, Newspaper,
     Calendar, School, BarChart3, TrendingUp,
@@ -201,6 +201,27 @@ export default function AdminConsole() {
                         ))}
                     </div>
                 )}
+
+                <Link
+                    href="/profile/admin/import"
+                    className="mb-8 flex flex-col gap-4 rounded-[2rem] border border-cyan-400/25 bg-linear-to-r from-cyan-500/10 via-slate-900/40 to-transparent p-6 transition hover:border-cyan-300/40 hover:bg-cyan-500/[0.14] sm:flex-row sm:items-center sm:justify-between"
+                >
+                    <div className="flex items-start gap-4">
+                        <div className="rounded-2xl border border-cyan-400/20 bg-cyan-400/10 p-3 text-cyan-300">
+                            <Database size={22} />
+                        </div>
+                        <div>
+                            <div className="text-[10px] font-black uppercase tracking-[0.22em] text-cyan-300">Source MongoDB</div>
+                            <h2 className="mt-1 text-xl font-black text-white">Valider les données scrapées</h2>
+                            <p className="mt-1 max-w-xl text-sm text-slate-400">
+                                Actualisez les collections EES, tutelles, admissions et actualités, puis autorisez chaque fiche via un formulaire avant écriture en base.
+                            </p>
+                        </div>
+                    </div>
+                    <span className="inline-flex items-center gap-2 self-start rounded-2xl bg-cyan-400 px-4 py-3 text-xs font-black uppercase tracking-wider text-slate-950 sm:self-auto">
+                        Ouvrir la revue <ArrowRight size={14} />
+                    </span>
+                </Link>
 
                 <div className="mb-8 flex flex-wrap gap-3">
                     <Link href="/formpays" className="rounded-2xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-2 text-[10px] font-black uppercase tracking-[0.2em] text-indigo-300">+ Pays</Link>
