@@ -87,8 +87,8 @@ const fields: Record<ImportKind, FieldDef[]> = {
   ],
   ees: [
     { key: 'nomEes', label: 'Nom de l’établissement', required: true },
-    { key: 'domaine', label: 'Domaine' },
-    { key: 'eesType', label: 'Type (Public / Privé…)' },
+    { key: 'domaine', label: 'Domaine', required: true },
+    { key: 'eesType', label: 'Type (Public / Privé…)', required: true },
     { key: 'nomTutelle', label: 'Tutelle de rattachement', required: true },
     { key: 'nomVille', label: 'Ville', required: true },
     { key: 'siteEes', label: 'Site internet' },
@@ -120,16 +120,16 @@ const fields: Record<ImportKind, FieldDef[]> = {
 };
 
 const aliases: Record<string, string[]> = {
-  nomEes: ['name', 'nom', 'etablissement', 'établissement', 'school', 'ees'],
+  nomEes: ['name', 'nom', 'nom_ees', 'etablissement', 'établissement', 'school', 'ees'],
   domaine: ['domain', 'secteur'],
-  eesType: ['type', 'categorie', 'catégorie'],
+  eesType: ['type', 'ees_type', 'categorie', 'catégorie'],
   nomTutelle: ['tutelle', 'ministere', 'ministère', 'name', 'nom'],
   nomVille: ['ville', 'city'],
-  nomPays: ['pays', 'country'],
+  nomPays: ['pays', 'paysSource', 'country'],
   nomTutelleTech: ['acronyme', 'sigle'],
-  eesBio: ['description', 'bio'],
+  eesBio: ['description', 'bio', 'ees_bio'],
   tutelleBio: ['description', 'bio'],
-  siteEes: ['siteWeb', 'website'],
+  siteEes: ['siteWeb', 'site_ees', 'website'],
   siteTutelle: ['siteWeb', 'website'],
   logoEes: ['logo', 'image'],
   logoTutelle: ['logo', 'image'],
@@ -156,7 +156,11 @@ function pickValue(source: Record<string, unknown>, key: string) {
   const keys = new Map(Object.keys(source).map((name) => [name.toLowerCase(), name]));
   const sourceKey = [key, ...(aliases[key] || [])]
     .map((name) => keys.get(name.toLowerCase()))
-    .find(Boolean);
+    .find((name) => {
+      if (!name) return false;
+      const value = source[name];
+      return value !== null && value !== undefined && (typeof value !== 'string' || value.trim() !== '');
+    });
   return sourceKey ? source[sourceKey] : '';
 }
 
@@ -187,10 +191,14 @@ function recordTitle(kind: ImportKind, draft: Record<string, string>, fallback: 
   return draft.title || fallback;
 }
 
+function sourceList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
 export default function ScrapedDataImportPage() {
   const router = useRouter();
   const [authReady, setAuthReady] = useState(false);
-  const [kind, setKind] = useState<ImportKind>('tutelles');
+  const [kind, setKind] = useState<ImportKind>('ees');
   const [records, setRecords] = useState<ImportRecord[]>([]);
   const [drafts, setDrafts] = useState<Record<string, Record<string, string>>>({});
   const [statusMap, setStatusMap] = useState<Record<string, 'approved' | 'skipped'>>({});
@@ -205,6 +213,8 @@ export default function ScrapedDataImportPage() {
   const tab = tabs.find((item) => item.id === kind)!;
   const selected = records.find((record) => record.id === selectedId) || null;
   const draft = selected ? drafts[selected.id] || {} : {};
+  const missingFields = selected ? sourceList(selected.data.missingRequiredFields) : [];
+  const sourceWarnings = selected ? sourceList(selected.data.warnings) : [];
 
   useEffect(() => {
     GetCurrentUser().then((user) => {
@@ -455,8 +465,9 @@ export default function ScrapedDataImportPage() {
               </div>
               <h2 className="mt-5 text-lg font-bold text-white">Aucune fiche à examiner</h2>
               <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-500">
-                Vérifiez `MONGODB_URI`, `MONGODB_DATABASE` et les noms de collections dans `.env.local`,
-                puis cliquez sur Actualiser.
+                {kind === 'admissions'
+                  ? 'Aucune session n’a été trouvée dans les collections d’admission configurées ni dans les programmes imbriqués de ees_programmes. Votre capture ne montre pas de collection dédiée aux admissions.'
+                  : 'Vérifiez MONGODB_URI, MONGODB_DATABASE et les noms de collections dans .env.local, puis cliquez sur Actualiser.'}
               </p>
             </div>
           ) : (
@@ -550,6 +561,22 @@ export default function ScrapedDataImportPage() {
                       <pre className="max-h-56 overflow-auto rounded-2xl border border-white/10 bg-slate-950/70 p-4 text-[11px] leading-5 text-slate-400">
                         {JSON.stringify(selected.data, null, 2)}
                       </pre>
+                    )}
+
+                    {(missingFields.length > 0 || sourceWarnings.length > 0) && (
+                      <div className="space-y-2 rounded-2xl border border-amber-300/20 bg-amber-300/[0.06] p-4">
+                        <div className="text-xs font-bold uppercase tracking-[0.14em] text-amber-200">
+                          Points signalés par le scraping
+                        </div>
+                        {missingFields.length > 0 && (
+                          <p className="text-xs leading-5 text-amber-100/80">
+                            Champs source incomplets : {missingFields.join(', ')}. Complétez les champs du formulaire avant validation.
+                          </p>
+                        )}
+                        {sourceWarnings.map((warning, index) => (
+                          <p key={index} className="text-xs leading-5 text-amber-100/80">• {warning}</p>
+                        ))}
+                      </div>
                     )}
 
                     <div className="grid gap-4 md:grid-cols-2">

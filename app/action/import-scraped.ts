@@ -18,10 +18,10 @@ const collectionEnv: Record<ImportKind, string> = {
 };
 
 const defaults: Record<ImportKind, string> = {
-  ees: "ees",
+  ees: "ees_programmes",
   tutelles: "tutelles",
-  admissions: "sessionsAdmission",
-  actualites: "actualites",
+  admissions: "sessionsAdmission,admissions,concours",
+  actualites: "actualites_minesup,actualites_uy1",
 };
 
 async function assertAdmin() {
@@ -32,24 +32,107 @@ async function assertAdmin() {
   return user;
 }
 
-function collectionName(kind: ImportKind) {
-  return process.env[collectionEnv[kind]] || defaults[kind];
+function collectionNames(kind: ImportKind) {
+  return (process.env[collectionEnv[kind]] || defaults[kind])
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function stringValue(value: unknown) {
+  return typeof value === "string" ? value : "";
+}
+
+function flattenEesDocument(document: Record<string, unknown>) {
+  const formData = asRecord(document.formData);
+  const relations = asRecord(document.relationsToResolve);
+  return {
+    ...document,
+    ...formData,
+    nomEes: formData.nomEes ?? formData.nom_ees ?? document.nomEes,
+    domaine: formData.domaine ?? document.domaine,
+    eesType: formData.eesType ?? formData.ees_type ?? document.eesType,
+    siteEes: formData.siteEes ?? formData.site_ees ?? document.siteEes,
+    eesBio: formData.eesBio ?? formData.ees_bio ?? document.eesBio,
+    nomTutelle: relations.tutelleNameCandidate ?? formData.nomTutelle ?? document.nomTutelle,
+    nomVille: relations.villeNameCandidate ?? formData.nomVille ?? document.nomVille,
+    nomPays: relations.paysNameCandidate ?? formData.nomPays ?? document.nomPays,
+    reviewStatus: document.reviewStatus,
+    missingRequiredFields: document.missingRequiredFields,
+    warnings: document.warnings,
+  };
+}
+
+function admissionCandidates(source: unknown, nomEes: string): Record<string, unknown>[] {
+  const candidates: Record<string, unknown>[] = [];
+  const visit = (value: unknown, depth = 0) => {
+    if (depth > 6) return;
+    if (Array.isArray(value)) {
+      value.forEach((entry) => visit(entry, depth + 1));
+      return;
+    }
+    if (!value || typeof value !== "object") return;
+    const item = value as Record<string, unknown>;
+    const hasOpening = item.dateOuverture || item.dateDebut || item.date_ouverture;
+    const hasDeadline = item.limiteDepot || item.dateLimite || item.dateLimiteDepot || item.deadline;
+    const name = item.nomConcours || item.concours || item.titre || item.title;
+    if (name && (hasOpening || hasDeadline)) {
+      candidates.push({ ...item, nomConcours: name, nomEes: item.nomEes || item.ees || nomEes });
+    }
+    for (const [key, child] of Object.entries(item)) {
+      if (/programme|admission|session|concours/i.test(key)) visit(child, depth + 1);
+    }
+  };
+  visit(source);
+  return candidates;
 }
 
 export async function loadScrapedRecords(kind: ImportKind): Promise<ImportRecord[]> {
   await assertAdmin();
-  if (!(kind in collectionEnv)) throw new Error("Type de données invalide.");
+  if (!Object.hasOwn(collectionEnv, kind)) throw new Error("Type de données invalide.");
 
   const database = await getScrapingDatabase();
-  const docs = await database.collection(collectionName(kind)).find({}).limit(200).toArray();
+  const names = collectionNames(kind);
+  const docsByCollection = await Promise.all(names.map(async (name) => {
+    const docs = await database.collection(name).find({}).limit(200).toArray();
+    return { name, docs };
+  }));
 
-  return docs.map((doc) => {
-    const { _id, ...data } = doc;
-    return {
-      id: String(_id),
-      data: JSON.parse(JSON.stringify(data)) as Record<string, unknown>,
-    };
-  });
+  const records: ImportRecord[] = [];
+  for (const { name, docs } of docsByCollection) {
+    for (const doc of docs) {
+      const { _id, ...rawData } = doc;
+      let data: Record<string, unknown> = JSON.parse(JSON.stringify(rawData)) as Record<string, unknown>;
+      if (kind === "ees") data = flattenEesDocument(data);
+      if (kind === "actualites") {
+        data.sourceName = data.sourceName || (name.includes("minesup") ? "MINESUP" : name.includes("uy1") ? "Université de Yaoundé I" : name);
+        data.content = data.content || (data.excerpt === "Pas de résumé disponible" ? "" : data.excerpt) || "";
+      }
+      records.push({ id: `${name}:${String(_id)}`, data: { ...data, __collection: name } });
+    }
+  }
+
+  if (kind === "admissions") {
+    const eesCollection = process.env[collectionEnv.ees] || defaults.ees;
+    const sourceDocs = await database.collection(eesCollection).find({}).limit(200).toArray();
+    for (const doc of sourceDocs) {
+      const flattened = flattenEesDocument(doc as Record<string, unknown>);
+      const nomEes = stringValue(flattened.nomEes);
+      const sessions = admissionCandidates(flattened, nomEes);
+      sessions.forEach((data, index) => records.push({
+        id: `${eesCollection}:${String(doc._id)}:admission:${index}`,
+        data: { ...data, __collection: eesCollection },
+      }));
+    }
+  }
+
+  return records;
 }
 
 export async function getScrapedCounts(): Promise<Record<ImportKind, number>> {
@@ -59,7 +142,8 @@ export async function getScrapedCounts(): Promise<Record<ImportKind, number>> {
   const entries = await Promise.all(
     kinds.map(async (kind) => {
       try {
-        const count = await database.collection(collectionName(kind)).countDocuments();
+        const counts = await Promise.all(collectionNames(kind).map((name) => database.collection(name).countDocuments()));
+        const count = counts.reduce((total, value) => total + value, 0);
         return [kind, count] as const;
       } catch {
         return [kind, 0] as const;
@@ -191,7 +275,7 @@ export async function approveScrapedRecord(kind: ImportKind, data: Record<string
   await assertAdmin();
 
   try {
-    if (!(kind in collectionEnv)) throw new Error("Type de données invalide.");
+    if (!Object.hasOwn(collectionEnv, kind)) throw new Error("Type de données invalide.");
 
     if (kind === "tutelles") {
       const nomTutelle = text(data, "nomTutelle", "name", "nom", "ministere");
