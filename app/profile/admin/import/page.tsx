@@ -22,8 +22,8 @@ import {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
-import { approveScrapedRecord, loadScrapedRecords } from '@/app/action/import-scraped';
-import type { ImportKind, ImportRecord } from '@/app/action/import-scraped';
+import { approveScrapedRecord, getImportRelations, loadScrapedRecords } from '@/app/action/import-scraped';
+import type { ImportKind, ImportRecord, ImportRelations } from '@/app/action/import-scraped';
 import { GetCurrentUser } from '@/app/action/user';
 
 const tabs: {
@@ -73,14 +73,15 @@ type FieldDef = {
   label: string;
   multiline?: boolean;
   required?: boolean;
-  type?: 'text' | 'date' | 'checkbox';
+  type?: 'text' | 'date' | 'checkbox' | 'relation';
+  relation?: keyof ImportRelations;
 };
 
 const fields: Record<ImportKind, FieldDef[]> = {
   tutelles: [
     { key: 'nomTutelle', label: 'Nom de la tutelle', required: true },
     { key: 'nomTutelleTech', label: 'Sigle / acronyme' },
-    { key: 'nomPays', label: 'Pays' },
+    { key: 'nomPays', label: 'Pays', type: 'relation', relation: 'pays' },
     { key: 'siteTutelle', label: 'Site internet' },
     { key: 'logoTutelle', label: 'Logo (URL)' },
     { key: 'tutelleBio', label: 'Présentation', multiline: true },
@@ -89,15 +90,15 @@ const fields: Record<ImportKind, FieldDef[]> = {
     { key: 'nomEes', label: 'Nom de l’établissement', required: true },
     { key: 'domaine', label: 'Domaine', required: true },
     { key: 'eesType', label: 'Type (Public / Privé…)', required: true },
-    { key: 'nomTutelle', label: 'Tutelle de rattachement', required: true },
-    { key: 'nomVille', label: 'Ville', required: true },
+    { key: 'nomTutelle', label: 'Tutelle de rattachement', required: true, type: 'relation', relation: 'tutelles' },
+    { key: 'nomVille', label: 'Ville', required: true, type: 'relation', relation: 'villes' },
     { key: 'siteEes', label: 'Site internet' },
     { key: 'logoEes', label: 'Logo (URL)' },
     { key: 'eesBio', label: 'Présentation', multiline: true },
   ],
   admissions: [
     { key: 'nomConcours', label: 'Nom du concours', required: true },
-    { key: 'nomEes', label: 'Établissement', required: true },
+    { key: 'nomEes', label: 'Établissement', required: true, type: 'relation', relation: 'ees' },
     { key: 'dateOuverture', label: 'Ouverture des inscriptions', required: true, type: 'date' },
     { key: 'limiteDepot', label: 'Date limite de dépôt', required: true, type: 'date' },
     { key: 'dateExamEcrit', label: 'Examen écrit', type: 'date' },
@@ -209,6 +210,7 @@ export default function ScrapedDataImportPage() {
   const [showRaw, setShowRaw] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [relations, setRelations] = useState<ImportRelations | null>(null);
 
   const tab = tabs.find((item) => item.id === kind)!;
   const selected = records.find((record) => record.id === selectedId) || null;
@@ -217,11 +219,15 @@ export default function ScrapedDataImportPage() {
   const sourceWarnings = selected ? sourceList(selected.data.warnings) : [];
 
   useEffect(() => {
-    GetCurrentUser().then((user) => {
+    Promise.all([GetCurrentUser(), getImportRelations()]).then(([user, relationOptions]) => {
       if (!user || user.role !== 'ADMIN') {
         router.replace('/profile');
         return;
       }
+      setRelations(relationOptions);
+      setAuthReady(true);
+    }).catch(() => {
+      setRelations({ pays: [], tutelles: [], villes: [], ees: [] });
       setAuthReady(true);
     });
   }, [router]);
@@ -232,7 +238,23 @@ export default function ScrapedDataImportPage() {
     try {
       const result = await loadScrapedRecords(kind);
       setRecords(result);
-      setDrafts(Object.fromEntries(result.map((record) => [record.id, normalizeDocument(kind, record.data)])));
+      setDrafts(Object.fromEntries(result.map((record) => {
+        const normalized = normalizeDocument(kind, record.data);
+        if (relations) {
+          for (const field of fields[kind]) {
+            if (field.type !== 'relation' || !field.relation) continue;
+            const value = normalized[field.key];
+            if (!value) continue;
+            const match = relations[field.relation].find((option) =>
+              option.id === value ||
+              option.label.toLocaleLowerCase('fr') === value.toLocaleLowerCase('fr') ||
+              (field.relation === 'villes' && option.label.split(' — ')[0].toLocaleLowerCase('fr') === value.toLocaleLowerCase('fr'))
+            );
+            if (match) normalized[field.key] = match.id;
+          }
+        }
+        return [record.id, normalized];
+      })));
       setStatusMap({});
       setSelectedId(result[0]?.id ?? null);
     } catch (error) {
@@ -246,12 +268,12 @@ export default function ScrapedDataImportPage() {
     } finally {
       setLoading(false);
     }
-  }, [kind]);
+  }, [kind, relations]);
 
   useEffect(() => {
-    if (!authReady) return;
+    if (!authReady || !relations) return;
     void refresh();
-  }, [authReady, refresh]);
+  }, [authReady, refresh, relations]);
 
   const pendingRecords = useMemo(
     () => records.filter((record) => !statusMap[record.id]),
@@ -581,6 +603,38 @@ export default function ScrapedDataImportPage() {
 
                     <div className="grid gap-4 md:grid-cols-2">
                       {fields[kind].map((field) => {
+                        if (field.type === 'relation') {
+                          const options = field.relation ? relations?.[field.relation] || [] : [];
+                          const value = draft[field.key] || '';
+                          const hasValue = options.some((option) => option.id === value || option.label === value);
+                          return (
+                            <label key={field.key} className={field.multiline ? 'md:col-span-2' : ''}>
+                              <span className="mb-1.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                                {field.label}
+                                {field.required && <span className="text-cyan-300">*</span>}
+                              </span>
+                              <select
+                                required={field.required}
+                                disabled={!!statusMap[selected.id]}
+                                value={value}
+                                onChange={(event) => updateDraft(field.key, event.target.value)}
+                                className="w-full rounded-2xl border border-white/10 bg-slate-950/60 px-4 py-3 text-sm text-slate-100 outline-none transition focus:border-cyan-400/40 disabled:opacity-55"
+                              >
+                                <option value="">-- Sélectionner une relation --</option>
+                                {value && !hasValue && (
+                                  <option value={value}>{value} (valeur source non reconnue)</option>
+                                )}
+                                {options.map((option) => (
+                                  <option key={option.id} value={option.id}>{option.label}</option>
+                                ))}
+                              </select>
+                              <span className="mt-1.5 block text-[11px] leading-4 text-slate-600">
+                                Choisissez une donnée existante pour créer la relation.
+                              </span>
+                            </label>
+                          );
+                        }
+
                         if (field.type === 'checkbox') {
                           return (
                             <label

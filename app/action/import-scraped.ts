@@ -153,6 +153,34 @@ export async function getScrapedCounts(): Promise<Record<ImportKind, number>> {
   return Object.fromEntries(entries) as Record<ImportKind, number>;
 }
 
+export type ImportRelationOption = { id: string; label: string };
+export type ImportRelations = {
+  pays: ImportRelationOption[];
+  tutelles: ImportRelationOption[];
+  villes: ImportRelationOption[];
+  ees: ImportRelationOption[];
+};
+
+export async function getImportRelations(): Promise<ImportRelations> {
+  await assertAdmin();
+  const [pays, tutelles, villes, ees] = await Promise.all([
+    prisma.pays.findMany({ orderBy: { nomPays: "asc" } }),
+    prisma.tutelleInstitutionelle.findMany({ orderBy: { nomTutelle: "asc" } }),
+    prisma.ville.findMany({
+      include: { pays: true },
+      orderBy: { nomVille: "asc" },
+    }),
+    prisma.ees.findMany({ orderBy: { nomEes: "asc" } }),
+  ]);
+
+  return {
+    pays: pays.map((item) => ({ id: item.id, label: item.nomPays })),
+    tutelles: tutelles.map((item) => ({ id: item.id, label: item.nomTutelle })),
+    villes: villes.map((item) => ({ id: item.id, label: `${item.nomVille} — ${item.pays.nomPays}` })),
+    ees: ees.map((item) => ({ id: item.id, label: item.nomEes })),
+  };
+}
+
 function text(data: Record<string, unknown>, key: string, ...aliases: string[]): string {
   for (const name of [key, ...aliases]) {
     const value = data[name];
@@ -184,6 +212,8 @@ function asBool(value: string) {
 }
 
 async function resolvePaysId(nomPays: string) {
+  const byId = await prisma.pays.findUnique({ where: { id: nomPays.trim() } });
+  if (byId) return byId.id;
   const name = nomPays.trim() || "Cameroun";
   const existing = await prisma.pays.findFirst({
     where: { nomPays: { equals: name, mode: "insensitive" } },
@@ -201,6 +231,11 @@ async function resolvePaysId(nomPays: string) {
 }
 
 async function resolveVilleId(nomVille: string, paysId: string) {
+  const byId = await prisma.ville.findUnique({ where: { id: nomVille.trim() } });
+  if (byId) {
+    if (byId.paysId !== paysId) throw new Error("La ville sélectionnée n’appartient pas au pays de la tutelle.");
+    return byId.id;
+  }
   const cityName = nomVille.trim();
   if (!cityName) throw new Error("La ville est obligatoire.");
 
@@ -216,6 +251,8 @@ async function resolveVilleId(nomVille: string, paysId: string) {
 }
 
 async function findTutelleByName(nomTutelle: string) {
+  const byId = await prisma.tutelleInstitutionelle.findUnique({ where: { id: nomTutelle.trim() } });
+  if (byId) return byId;
   const exact = await prisma.tutelleInstitutionelle.findFirst({
     where: { nomTutelle: { equals: nomTutelle, mode: "insensitive" } },
   });
@@ -240,6 +277,8 @@ async function findTutelleByName(nomTutelle: string) {
 }
 
 async function findEesByName(nomEes: string) {
+  const byId = await prisma.ees.findUnique({ where: { id: nomEes.trim() } });
+  if (byId) return byId;
   const exact = await prisma.ees.findFirst({
     where: { nomEes: { equals: nomEes, mode: "insensitive" } },
   });
