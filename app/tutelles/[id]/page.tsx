@@ -1,9 +1,10 @@
 import prisma from "@/lib/prisma";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Building2, MapPin, ArrowRight, ExternalLink, Sparkles, Landmark } from "lucide-react";
+import { Building2, MapPin, ExternalLink, Sparkles, Landmark, ArrowLeft, Users } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import FollowTutelleButton from "@/components/FollowTutelleButton";
+import TutelleEstablishments from "@/components/TutelleEstablishments";
 import { IsFollowingTutelle } from "@/app/action/user";
 
 interface Props {
@@ -33,6 +34,17 @@ export default async function TutelleDetail({ params }: Props) {
 
   if (!tutelle) return notFound();
   const isFollowing = await IsFollowingTutelle(id);
+  const establishments = tutelle.ees.map((ees) => ({
+    id: ees.id,
+    nomEes: ees.nomEes,
+    eesType: ees.eesType,
+    domaine: ees.domaine,
+    villeName: ees.ville?.nomVille || "",
+    programmeCount: ees._count.programme,
+    admissionCount: ees._count.sessionAdmission,
+  }));
+  const programmeCount = establishments.reduce((total, item) => total + item.programmeCount, 0);
+  const admissionCount = establishments.reduce((total, item) => total + item.admissionCount, 0);
 
   const formatDate = (date: Date) =>
     new Intl.DateTimeFormat("fr-FR", {
@@ -52,6 +64,14 @@ export default async function TutelleDetail({ params }: Props) {
 
       <div className="relative z-10 max-w-7xl mx-auto px-6 py-32">
         <div className="mb-16 animate-scale-in">
+          <Link
+            href="/tutelles"
+            className="inline-flex items-center gap-2 text-slate-400 hover:text-white text-xs font-black uppercase tracking-widest mb-8 transition"
+          >
+            <ArrowLeft size={14} />
+            Toutes les tutelles
+          </Link>
+
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-[10px] font-black uppercase tracking-[0.2em] mb-6">
             <Sparkles size={12} /> Tutelle institutionnelle
           </div>
@@ -72,6 +92,24 @@ export default async function TutelleDetail({ params }: Props) {
               <span className="font-bold text-slate-300">{tutelle._count.ees} établissements rattachés</span>
             </div>
           </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-4 max-w-3xl mt-10">
+            <div className="glass-card rounded-3xl p-5 border-white/5">
+              <Building2 className="w-5 h-5 text-indigo-400 mb-3" />
+              <p className="text-2xl font-black">{tutelle._count.ees}</p>
+              <p className="text-[9px] font-black uppercase tracking-widest text-slate-500 mt-1">Établissements</p>
+            </div>
+            <div className="glass-card rounded-3xl p-5 border-white/5">
+              <Users className="w-5 h-5 text-blue-400 mb-3" />
+              <p className="text-2xl font-black">{programmeCount}</p>
+              <p className="text-[9px] font-black uppercase tracking-widest text-slate-500 mt-1">Filières</p>
+            </div>
+            <div className="glass-card rounded-3xl p-5 border-white/5 col-span-2 md:col-span-1">
+              <Sparkles className="w-5 h-5 text-amber-400 mb-3" />
+              <p className="text-2xl font-black">{admissionCount}</p>
+              <p className="text-[9px] font-black uppercase tracking-widest text-slate-500 mt-1">Concours</p>
+            </div>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
@@ -86,43 +124,7 @@ export default async function TutelleDetail({ params }: Props) {
               </p>
             </section>
 
-            <section className="glass-card rounded-[40px] p-10 border-white/5 shadow-2xl">
-              <div className="flex items-center justify-between mb-8">
-                <h2 className="text-2xl font-black uppercase tracking-tight flex items-center gap-4">
-                  <div className="w-1.5 h-8 bg-blue-500 rounded-full" />
-                  Établissements
-                </h2>
-                <div className="px-4 py-1.5 bg-blue-500/10 rounded-full border border-blue-500/20 text-blue-400 text-xs font-black">
-                  {tutelle._count.ees}
-                </div>
-              </div>
-
-              {tutelle.ees.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {tutelle.ees.map((e) => (
-                    <Link
-                      key={e.id}
-                      href={`/explore/${e.id}`}
-                      className="group p-6 bg-white/[0.03] rounded-[28px] border border-white/5 hover:border-indigo-500/30 transition-all"
-                    >
-                      <div className="flex items-start justify-between gap-4">
-                        <div className="min-w-0">
-                          <h3 className="text-lg font-black text-white group-hover:text-indigo-300 transition-colors mb-2">{e.nomEes}</h3>
-                          <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">{e.ville?.nomVille || "Ville non renseignée"} • {e.eesType}</p>
-                        </div>
-                        <ArrowRight className="w-5 h-5 text-indigo-400 shrink-0 group-hover:translate-x-1 transition-transform" />
-                      </div>
-                      <div className="flex gap-5 mt-5 pt-5 border-t border-white/5">
-                        <span className="text-xs text-slate-400"><strong className="text-white">{e._count.programme}</strong> filières</span>
-                        <span className="text-xs text-slate-400"><strong className="text-white">{e._count.sessionAdmission}</strong> concours</span>
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-center py-10 text-slate-500 font-bold italic">Aucun établissement rattaché pour le moment.</p>
-              )}
-            </section>
+            <TutelleEstablishments establishments={establishments} />
           </main>
 
           <aside className="lg:col-span-4 space-y-8">
