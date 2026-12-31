@@ -488,7 +488,7 @@ export default function ScrapedDataImportPage() {
               <h2 className="mt-5 text-lg font-bold text-white">Aucune fiche à examiner</h2>
               <p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-500">
                 {kind === 'admissions'
-                  ? 'Aucune session n’a été trouvée dans les collections d’admission configurées ni dans les programmes imbriqués de ees_programmes. Votre capture ne montre pas de collection dédiée aux admissions.'
+                  ? 'Aucune session n’a été trouvée dans sessions_admission ou dans les autres collections d’admission configurées. Vérifiez aussi que des champs nomConcours, dateOuverture et limiteDepot sont présents.'
                   : 'Vérifiez MONGODB_URI, MONGODB_DATABASE et les noms de collections dans .env.local, puis cliquez sur Actualiser.'}
               </p>
             </div>

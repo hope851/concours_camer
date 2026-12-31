@@ -20,7 +20,7 @@ const collectionEnv: Record<ImportKind, string> = {
 const defaults: Record<ImportKind, string> = {
   ees: "ees_programmes",
   tutelles: "tutelles",
-  admissions: "sessionsAdmission,admissions,concours",
+  admissions: "sessions_admission,sessionsAdmission,admissions,concours",
   actualites: "actualites_minesup,actualites_uy1",
 };
 
