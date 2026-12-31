@@ -67,10 +67,13 @@ export default async function DetailPage({ params }: DetailPageProps) {
               <MapPin className="w-5 h-5 text-pink-500 group-hover:scale-110 transition-transform" />
               <span className="font-bold text-slate-300">{ees.ville?.nomVille || 'N/A'}</span>
             </div>
-            <div className="flex items-center gap-3 bg-white/5 px-6 py-3 rounded-2xl border border-white/10 backdrop-blur-sm group hover:border-amber-500/30 transition-all">
+            <Link
+              href={ees.tutelleInstitutionelle ? `/tutelles/${ees.tutelleInstitutionelle.id}` : "#"}
+              className="flex items-center gap-3 bg-white/5 px-6 py-3 rounded-2xl border border-white/10 backdrop-blur-sm group hover:border-amber-500/30 transition-all"
+            >
               <Building2 className="w-5 h-5 text-amber-500 group-hover:scale-110 transition-transform" />
               <span className="font-bold text-slate-300">Tutelle : {ees.tutelleInstitutionelle?.nomTutelle || 'N/A'}</span>
-            </div>
+            </Link>
           </div>
         </div>
 

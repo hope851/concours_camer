@@ -655,3 +655,13 @@ export async function IsFollowingEes(eesId: string) {
   return !!follow;
 }
 
+export async function IsFollowingTutelle(tutelleId: string) {
+  const user = await GetCurrentUser();
+  if (!user) return false;
+
+  const follow = await prisma.followTutelle.findUnique({
+    where: { userId_tutelleId: { userId: user.id, tutelleId } },
+  });
+  return !!follow;
+}
+
